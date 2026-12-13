@@ -4129,6 +4129,18 @@ const SHEET_NAMES=/^(Parameter|Target Bulanan|Data per Jam|Harian|Kumulatif|Hist
 let directAt=0;
 const srcGet=()=>{try{return localStorage.getItem('pltaSheetSrc')||''}catch(e){return ''}};
 const srcSet=v=>{try{if(v)localStorage.setItem('pltaSheetSrc',v);else localStorage.removeItem('pltaSheetSrc')}catch(e){}};
+/* Sumber ke-2 (opsional, Sheet terpisah, mis. Prakiraan Hidrologi/ARX): URL .xlsx "Publikasikan ke web", atau ID/URL Google Sheet (memakai API key sumber 1) */
+const srcGet2=()=>{try{return localStorage.getItem('pltaSheetSrc2')||''}catch(e){return ''}};
+const srcSet2=v=>{try{if(v)localStorage.setItem('pltaSheetSrc2',v);else localStorage.removeItem('pltaSheetSrc2')}catch(e){}};
+const SHEET_NAMES2=new RegExp(SHEET_NAMES.source.replace(/\)\$$/,'|(ARX[_ ])?(Ringkasan[_ ]Sistem|Prediksi[_ ](Danau|LB)|Input Hujan (Danau|LB)|Evaluasi[_ ](Danau|LB)))$'),'i');
+function sheetSource2(main){
+ const s=srcGet2().trim(); if(!s)return null;
+ if(/^https?:\/\//i.test(s)&&(/\/d\/e\//.test(s)||/output=xlsx|\/pub\b/i.test(s)))return {type:'pub',url:s};
+ const m=s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/)||s.match(/^([A-Za-z0-9_-]{20,})$/);
+ if(m){ if(main&&main.type==='api')return {type:'api',key:main.key,id:m[1]};
+  throw new Error('Sumber 2 berupa ID/URL Sheet hanya bisa dipakai bila sumber 1 memakai API key. Gunakan URL "Publikasikan ke web" (.xlsx) untuk sumber 2.');}
+ throw new Error('Format sumber 2 tidak dikenali (isi URL .xlsx hasil Publikasikan ke web, atau ID/URL Google Sheet).');
+}
 function sheetSource(){
  const s=srcGet().trim();
  if(s)return /^https?:\/\//i.test(s)?{type:'pub',url:s}:{type:'api',key:s};
@@ -4137,23 +4149,23 @@ function sheetSource(){
  return null;
 }
 const gsClean=v=>{if(v===''||v===undefined)return null;if(typeof v==='string'&&/^#(N\/A|DIV\/0!|REF!|VALUE!|NAME\?|NUM!|NULL!|ERROR!)/.test(v))return null;return v};
-async function gsApi(path,key){
- const r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+SHEET_CFG.id+path+(path.indexOf('?')>-1?'&':'?')+'key='+encodeURIComponent(key));
+async function gsApi(path,key,sid){
+ const r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+(sid||SHEET_CFG.id)+path+(path.indexOf('?')>-1?'&':'?')+'key='+encodeURIComponent(key));
  if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('Google Sheets API '+r.status+(m?': '+m:''))}
  return r.json();
 }
-async function fetchViaApi(key){
- const meta=await gsApi('?fields=sheets.properties.title',key);
- const names=meta.sheets.map(s=>s.properties.title).filter(n=>SHEET_NAMES.test(n));
+async function fetchViaApi(key,sid,nameRe){
+ const meta=await gsApi('?fields=sheets.properties.title',key,sid);
+ const names=meta.sheets.map(s=>s.properties.title).filter(n=>(nameRe||SHEET_NAMES).test(n));
  if(!names.length)throw new Error('Tab yang dibutuhkan tidak ditemukan di Spreadsheet.');
  const q=names.map(n=>'ranges='+encodeURIComponent("'"+n.replace(/'/g,"''")+"'")).join('&');
- const j=await gsApi('/values:batchGet?'+q+'&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS',key);
+ const j=await gsApi('/values:batchGet?'+q+'&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS',key,sid);
  return names.map((n,i)=>({name:n,rows:((j.valueRanges[i]&&j.valueRanges[i].values)||[]).map(r=>r.map(gsClean))}));
 }
-async function fetchViaPub(url){
+async function fetchViaPub(url,nameRe){
  const r=await fetch(url); if(!r.ok)throw new Error('Unduhan .xlsx gagal ('+r.status+')');
  const wb=await readXlsx(await r.arrayBuffer());
- return wb.SheetNames.filter(n=>SHEET_NAMES.test(n)).map(n=>({name:n,rows:wb.data[n]}));
+ return wb.SheetNames.filter(n=>(nameRe||SHEET_NAMES).test(n)).map(n=>({name:n,rows:wb.data[n]}));
 }
 /* Menyusun payload yang sama dengan getDashboardData() di Apps Script: potong sheet deret-waktu ke satu bulan */
 function buildPayload(sheets){
@@ -4206,17 +4218,19 @@ function srcDlg(open,msg){
   d.innerHTML='<div style="background:var(--surface,#fff);color:var(--text,#111);border:1px solid var(--bd,#ccc);border-radius:12px;max-width:560px;width:100%;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.3);font-size:13.5px;line-height:1.5">'+
    '<h3 style="margin:0 0 8px;font-size:16px">Sumber data: Google Sheet</h3>'+
    '<p id="srcMsg" style="margin:0 0 10px"></p>'+
-   '<p style="margin:0 0 6px">Tempel <b>salah satu</b>:<br>① <b>API key Google</b> (Google Cloud → aktifkan <i>Google Sheets API</i> → Credentials → API key). Sheet harus dibagikan <i>“Siapa saja yang memiliki link: Pelihat”</i>.<br>② <b>URL “Publikasikan ke web”</b> format <b>.xlsx</b> (Sheet → File → Bagikan → Publikasikan ke web → Seluruh dokumen → Microsoft Excel).</p>'+
+   '<p style="margin:0 0 6px"><b>Sumber 1 (utama)</b> &mdash; tempel <b>salah satu</b>:<br>① <b>API key Google</b> (Google Cloud → aktifkan <i>Google Sheets API</i> → Credentials → API key). Sheet harus dibagikan <i>“Siapa saja yang memiliki link: Pelihat”</i>.<br>② <b>URL “Publikasikan ke web”</b> format <b>.xlsx</b> (Sheet → File → Bagikan → Publikasikan ke web → Seluruh dokumen → Microsoft Excel).</p>'+
    '<input id="srcInp" type="text" autocomplete="off" spellcheck="false" placeholder="AIza… atau https://docs.google.com/spreadsheets/d/e/…/pub?output=xlsx" style="width:100%;box-sizing:border-box;padding:8px 10px;margin:6px 0 4px;border:1px solid var(--bd,#ccc);border-radius:8px;background:var(--bg,#fff);color:inherit;font:inherit">'+
-   '<p style="margin:0 0 12px;font-size:12px;color:var(--muted,#777)">Disimpan hanya di browser ini. Batasi API key ke Google Sheets API dan domain/halaman dashboard ini di Google Cloud.</p>'+
+   '<p style="margin:0 0 8px;font-size:12px;color:var(--muted,#777)">Disimpan hanya di browser ini. Batasi API key ke Google Sheets API dan domain/halaman dashboard ini di Google Cloud.</p>'+
+   '<p style="margin:8px 0 0"><b>Sumber 2 (opsional)</b> &mdash; Sheet terpisah, mis. Prakiraan Hidrologi/ARX: URL <i>Publikasikan ke web</i> (.xlsx), atau ID/URL Google Sheet bila sumber 1 memakai API key. Tab ditambahkan ke data sumber 1.</p>'+
+   '<input id="srcInp2" type="text" autocomplete="off" spellcheck="false" placeholder="(kosongkan bila tidak dipakai) https://docs.google.com/spreadsheets/d/e/…/pub?output=xlsx" style="width:100%;box-sizing:border-box;padding:8px 10px;margin:6px 0 12px;border:1px solid var(--bd,#ccc);border-radius:8px;background:var(--bg,#fff);color:inherit;font:inherit">'+
    '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button id="srcDel" type="button">Hapus</button><button id="srcClose" type="button">Tutup</button><button id="srcSave" type="button" style="font-weight:600">Simpan &amp; muat</button></div></div>';
   document.body.appendChild(d);
   $('#srcClose').onclick=()=>{d.style.display='none'};
-  $('#srcDel').onclick=()=>{srcSet('');$('#srcInp').value=''};
+  $('#srcDel').onclick=()=>{srcSet('');srcSet2('');$('#srcInp').value='';$('#srcInp2').value=''};
   $('#srcSave').onclick=()=>{const v=$('#srcInp').value.trim();if(!v){$('#srcMsg').textContent='Isi API key atau URL .xlsx terlebih dahulu.';return}
-   srcSet(v);directAt=0;liveSig=null;d.style.display='none';loadLiveData(false)};
+   srcSet(v);srcSet2($('#srcInp2').value.trim());directAt=0;liveSig=null;d.style.display='none';loadLiveData(false)};
  }
- if(open){$('#srcMsg').textContent=msg||'';$('#srcInp').value=srcGet();d.style.display='flex'}
+ if(open){$('#srcMsg').textContent=msg||'';$('#srcInp').value=srcGet();$('#srcInp2').value=srcGet2();d.style.display='flex'}
  else d.style.display='none';
 }
 (function(){const ls=$('#liveStatus');
@@ -4237,8 +4251,17 @@ async function loadFromSheet(silent){
  liveBusy=true; if(!silent||!D)liveStatus('Mengambil data dari Google Sheet…');
  try{
   const sheets=src.type==='api'?await fetchViaApi(src.key):await fetchViaPub(src.url);
+  let warn2=null;
+  try{   // sumber ke-2 (opsional): tab ditambahkan; bila nama tab sama, tab sumber 1 yang dipakai
+   const s2=sheetSource2(src);
+   if(s2){const extra=s2.type==='api'?await fetchViaApi(s2.key,s2.id,SHEET_NAMES2):await fetchViaPub(s2.url,SHEET_NAMES2);
+    const have=new Set(sheets.map(x=>x.name.trim().toLowerCase()));
+    extra.forEach(x=>{if(!have.has(x.name.trim().toLowerCase()))sheets.push(x)});
+    if(!extra.length)warn2='sumber 2 tersambung tetapi tidak ada tab yang dikenali';}
+  }catch(e2){console.error(e2);warn2='sumber 2 gagal ('+(e2.message||e2)+')'}
   window.__rawSheets=sheets;
-  const pl=buildPayload(sheets), changed=await applyLive(pl);
+  const pl=buildPayload(sheets); if(warn2)pl.warn=(pl.warn?pl.warn+'; ':'')+warn2;
+  const changed=await applyLive(pl);
   directAt=liveOkAt=Date.now();
   liveStatus('Terhubung ke Google Sheet · '+(changed?'diperbarui ':'dicek ')+hhmmss()+lastDataTxt()+' · otomatis tiap '+Math.round(SHEET_CFG.DIRECT_MS/60000)+' mnt'+(pl.warn?' · ⚠ '+pl.warn:''),!!pl.warn);
  }catch(err){
