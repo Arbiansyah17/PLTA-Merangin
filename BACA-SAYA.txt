@@ -1,0 +1,16 @@
+DASHBOARD PLTA MERANGIN - VERSI APLIKASI HP (PWA)
+
+Isi: index.html, manifest.webmanifest, sw.js, folder icons/ -> semua harus diunggah bersama (satu folder).
+
+LANGKAH (GitHub Pages, gratis):
+1. Buat akun di github.com, lalu buat repository baru (mis. "plta-merangin"), Public.
+2. Add file > Upload files: unggah SEMUA isi folder ini (index.html, manifest.webmanifest, sw.js, folder icons).
+3. Settings > Pages > Source: "Deploy from a branch" > Branch: main, folder /(root) > Save.
+4. Tunggu 1-2 menit; alamat muncul: https://NAMAANDA.github.io/plta-merangin/
+
+PASANG DI HP (Android):
+Buka alamat tadi di browser > menu (titik tiga) > "Instal aplikasi" / "Tambahkan ke layar utama".
+Sesudah itu ikon "PLTA Merangin" muncul di layar utama dan terbuka layar penuh sebagai aplikasi sendiri
+(tanpa address bar/tab). Browser tidak perlu dibuka lagi.
+
+Memperbarui: unggah index.html baru ke repository (ganti file lama); aplikasi di HP ikut terbarui saat dibuka dengan internet.
